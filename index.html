@@ -1,0 +1,174 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Blue rose</title>
+<meta name="claude:search" content="Animated blue rose made of text characters that gathers from sparks, grows, blooms and slowly rotates on a dark background. Tap to replay. ASCII art flower.">
+<style>
+  html{color-scheme:dark}
+  html,body{margin:0;height:100%;background:#020205;overflow:hidden;cursor:pointer}
+  canvas{position:fixed;inset:0;width:100%;height:100%}
+  #glow{filter:blur(12px) saturate(1.6);opacity:.85;mix-blend-mode:screen}
+</style>
+<canvas id="c"></canvas>
+<canvas id="glow"></canvas>
+<script>
+// Поменяй текст, чтобы цветок состоял из своих слов (например имени)
+const WORD = "blue rose ";
+
+const c = document.getElementById('c'), g = c.getContext('2d');
+const gc = document.getElementById('glow'), gg = gc.getContext('2d');
+let W, H, cw, ch, cols, rows, scale, zbuf, col;
+
+function resize(){
+  const d = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  c.width = W*d; c.height = H*d; g.setTransform(d,0,0,d,0,0);
+  gc.width = W/3; gc.height = H/3;
+  scale = Math.min(W/3.5, H/4.1);
+  cw = Math.max(3.4, scale/52); ch = cw*1.45;
+  cols = Math.ceil(W/cw); rows = Math.ceil(H/ch);
+  zbuf = new Float32Array(cols*rows); col = new Int16Array(cols*rows);
+}
+addEventListener('resize', resize); resize();
+
+// палитры: 0..31 лепестки, 32..63 листья и стебель
+function ramp(stops){
+  return Array.from({length:32},(_,i)=>{
+    const t = i/31*(stops.length-1), k = Math.min(stops.length-2, t|0), f = t-k;
+    return 'rgb(' + stops[k].map((v,j)=>Math.round(v+(stops[k+1][j]-v)*f)).join(',') + ')';
+  });
+}
+const PAL = ramp([[3,6,60],[6,18,135],[8,36,230],[25,85,255],[90,170,255],[205,238,255]])
+  .concat(ramp([[2,40,22],[8,90,50],[18,165,90],[50,225,135],[190,255,220]]));
+
+const clamp = x => x<0?0:x>1?1:x;
+const ease = x => { x = clamp(x); return x*x*(3-2*x); };
+
+let yaw = 0, pitch = .82, cyaw, syaw, cp, sp;
+
+function plot(x,y,z,color){
+  const X = x*cyaw + z*syaw, Z = -x*syaw + z*cyaw;
+  const Y = y*cp - Z*sp, D = y*sp + Z*cp;
+  const k = 6/(6-D);
+  const i = Math.floor((W/2 + X*scale*k)/cw), j = Math.floor((H*.47 - Y*scale*k)/ch);
+  if(i<0||j<0||i>=cols||j>=rows) return;
+  const n = j*cols+i, depth = D+10;
+  if(depth > zbuf[n]){ zbuf[n] = depth; col[n] = color+1; }
+}
+
+// лепестки: [количество, радиус, высота, полуширина (рад), отгиб, подъём основания, поворот]
+const LAYERS = [
+  [3, .18, .80, 1.35, .00, .22, 0.3],
+  [3, .34, .80, 1.20, .03, .16, 1.4],
+  [3, .52, .80, 1.15, .08, .08, 0.5],
+  [4, .74, .72,  .90, .14, .00, 1.1],
+  [5, 1.00, .48,  .62, .22,-.04, 0.35],
+];
+
+function petals(bloom){
+  const size = .3 + .7*ease(bloom*1.7);
+  LAYERS.forEach(([n,R,Hh,wide,curl,base,off],li)=>{
+    const open = ease(bloom*1.5 - (4-li)*.12);
+    for(let p=0;p<n;p++){
+      const a0 = off + p/n*Math.PI*2;
+      const r0 = R*(.35 + .65*open) * (1 + .05*Math.sin(p*7+li));
+      const hh = Hh*(1.2 - .2*open);
+      for(let a=0;a<=70;a++){
+        for(let b=-42;b<=42;b++){
+          const v = b/42;
+          const u = a/70 * (1 - .3*v*v*v*v - .05*v*v);   // круглый край лепестка
+          const half = wide * (.55 + .45*Math.sin(Math.min(1,u*1.3)*Math.PI/2));
+          const th = a0 + v*half;
+          const lip = Math.pow(u,5)*curl*open;
+          const r = r0*Math.pow(Math.sin(u*Math.PI/2), .7) + lip + .03 + v*.05;
+          const y = base + hh*Math.pow(u,1.6) - lip*.8 + (p%2)*.04 - .36;
+          const edge = Math.max(Math.pow(a/70,11), Math.pow(Math.abs(v),12)*u);
+          let s = .03 + .48*Math.pow(u,2.4) + .2*Math.cos(th + yaw - .8)*u*u;
+          s *= .65 + .35*(li/4) + .1*u;
+          s += edge*(.28 + .14*Math.cos(th + yaw - .8));
+          plot(r*Math.cos(th)*size, y*size + .68, r*Math.sin(th)*size, Math.round(clamp(s)*31));
+        }
+      }
+    }
+  });
+}
+
+function stem(t){
+  const top = -1.9 + 2.3*t;
+  for(let y=-1.9;y<top;y+=.012){
+    const bx = .05*Math.sin(y*2.2);
+    for(let a=0;a<8;a++){
+      const an = a/8*Math.PI*2;
+      plot(bx+.04*Math.cos(an), y, .04*Math.sin(an), 32+8+Math.round(5*Math.cos(an+yaw)));
+    }
+  }
+}
+
+function leaf(y0, dir, len, t){
+  if(t<=0) return;
+  for(let a=0;a<=90;a++){
+    const u = a/90;
+    for(let b=-40;b<=40;b++){
+      const v = b/40;
+      const w = .36*len*Math.sin(Math.PI*Math.pow(u,.75))*(1-.25*u);
+      const x = u*len*t, z = v*w*t;
+      const y = y0 + (.55*u - .28*u*u)*len*t + .12*Math.abs(v)*w;
+      const vein = Math.abs(v)<.05 || (Math.abs((u*7 - Math.abs(v)*2)%1)<.1);
+      let s = .42 + .3*u + .2*Math.abs(v)*u + (vein?.22:0);
+      plot(dir*x*.92 + z*.3, y, dir*x*.38 - z*.92, 32+Math.round(clamp(s)*31));
+    }
+  }
+}
+
+const sparks = Array.from({length:150},()=>({
+  x:Math.random(), y:Math.random(), v:.008+Math.random()*.025, p:Math.random()*7,
+  a:Math.random()*Math.PI*2, r:.2+Math.random()*.8
+}));
+
+let start = performance.now();
+addEventListener('click', ()=> start = performance.now());
+
+function frame(now){
+  const t = (now-start)/1000;
+  yaw = t*.55; cyaw = Math.cos(yaw); syaw = Math.sin(yaw); cp = Math.cos(pitch); sp = Math.sin(pitch);
+  zbuf.fill(0); col.fill(0);
+
+  const grow = ease((t-1.4)/2);
+  if(grow>0){
+    stem(grow);
+    leaf(-1.15,  1, 1.0, ease((t-2.4)/1.6));
+    leaf(-1.5, -1, .85, ease((t-2.8)/1.6));
+    if(t>2.2) petals(ease((t-2.2)/5));
+  }
+
+  g.fillStyle = '#020205'; g.fillRect(0,0,W,H);
+  g.font = 'bold ' + (cw*1.62) + 'px Consolas, Menlo, monospace';
+  g.textBaseline = 'top';
+  for(let j=0;j<rows;j++) for(let i=0;i<cols;i++){
+    const v = col[j*cols+i];
+    if(!v) continue;
+    g.fillStyle = PAL[v-1];
+    g.globalAlpha = .34; g.fillRect(i*cw, j*ch, cw, ch);
+    g.globalAlpha = 1;
+    const chr = WORD[(i + j*3) % WORD.length];
+    g.fillText(chr===' ' ? '·' : chr, i*cw, j*ch);
+  }
+
+  // искры: сначала слетаются в центр, потом парят вокруг
+  const gather = ease(t/1.6), spread = ease((t-1.8)/2);
+  g.fillStyle = '#dceaff';
+  for(const s of sparks){
+    const rr = scale*s.r*(1.7 - 1.55*gather);
+    const sx = W/2 + Math.cos(s.a + t)*rr, sy = H*.47 + Math.sin(s.a + t)*rr*.8;
+    const fx = s.x*W + Math.sin(t+s.p)*8, fy = (((s.y - t*s.v)%1)+1)%1*H;
+    g.globalAlpha = .25 + .65*Math.abs(Math.sin(t*1.7+s.p));
+    g.fillRect(sx+(fx-sx)*spread, sy+(fy-sy)*spread, 2, 2);
+  }
+  g.globalAlpha = 1;
+
+  gg.clearRect(0,0,gc.width,gc.height);
+  gg.drawImage(c,0,0,gc.width,gc.height);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+
+</body></html>
